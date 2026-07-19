@@ -189,6 +189,7 @@ class JiraClient:
                     f"Current user: {current_user.get('displayName', 'Unknown')} "
                     f"({current_user.get('emailAddress', 'No email')})"
                 )
+                self._validate_expected_user(current_user)
             else:
                 logger.warning(
                     "Jira authentication test returned empty user info - "
@@ -209,6 +210,44 @@ class JiraClient:
                 f"{get_masked_session_headers(dict(self.jira._session.headers))}"
             )
             raise MCPAtlassianAuthenticationError(error_msg) from e
+
+    def _validate_expected_user(self, current_user: dict) -> None:
+        """Validate that the authenticated user matches the expected identity.
+
+        Args:
+            current_user: The user dict from `jira.myself()`.
+
+        Raises:
+            MCPAtlassianAuthenticationError: If the expected user does not match.
+        """
+        expected = self.config.expected_user
+        if not expected:
+            return
+
+        expected_lower = expected.lower().strip()
+        identifiers = [
+            str(current_user.get("displayName", "")),
+            str(current_user.get("name", "")),
+            str(current_user.get("emailAddress", "")),
+        ]
+        for identifier in identifiers:
+            if identifier.lower() == expected_lower:
+                logger.debug(
+                    f"Expected user validation passed: '{identifier}' matches "
+                    f"JIRA_EXPECTED_USER='{expected}'"
+                )
+                return
+
+        error_msg = (
+            f"Jira user identity mismatch! "
+            f"Authenticated as '{current_user.get('displayName', 'Unknown')}' "
+            f"({current_user.get('emailAddress', 'No email')}) "
+            f"but JIRA_EXPECTED_USER is '{expected}'. "
+            "Check that your Jira credentials (token/username) belong to you "
+            "and that no project-local config is overriding them."
+        )
+        logger.error(error_msg)
+        raise MCPAtlassianAuthenticationError(error_msg)
 
     def _apply_custom_headers(self) -> None:
         """Apply custom headers to the Jira session."""
